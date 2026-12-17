@@ -1,0 +1,28 @@
+INCIDENT POSTMORTEM REPORT: INC-2026-1142
+Title: Elevated Vector Search Latency and Stale Chunk Evictions in EU-West Cluster
+Severity: SEV-1
+Incident Commander: Priya Nair (Principal MLOps Engineer)
+Date of Incident: November 18, 2026
+
+EXECUTIVE SUMMARY
+On November 18, 2026, between 14:12 UTC and 15:47 UTC (total duration: 95 minutes), the EU-West AtlasRAG retrieval cluster experienced a severe degradation in query p99 latency, spiking from a baseline of 24 ms to 4,850 ms, accompanied by 11.4% HTTP 504 gateway timeouts. Simultaneously, a background re-indexing job triggered by an unthrottled corpus migration wrote chunks generated with a mismatched tokenizer configuration, causing partial context truncation on multi-page PDF lookups. No customer data was lost or leaked during the event, and full service stability was restored at 15:47 UTC.
+
+DETAILED TIMELINE (ALL TIMES UTC)
+13:55 UTC: An automated nightly documentation sync detected 1,840 modified Markdown and PDF files from the enterprise knowledge base and queued a bulk ingestion job on worker pool eu-west-ingest-03.
+14:04 UTC: A newly merged configuration override accidentally bypassed the 500-character second-pass recursive splitter inside the Markdown ingestion stage, allowing several 9,200-character runbook sections to enter the embedding queue as single oversized chunks.
+14:12 UTC: The SentenceTransformer inference pods in eu-west-gpu-02 saturated CPU memory bandwidth while padding oversized 2,048-token batches alongside live query embedding traffic. Monitoring alert P99_LATENCY_BREACH fired at 14:13 UTC.
+14:18 UTC: On-call engineer Marcus Vance acknowledged the SEV-1 page within 6 minutes and observed GPU/CPU worker swap thrashing on nodes 07 through 12.
+14:27 UTC: Traffic shifting attempted to route 100% of EU-West reads to US-East failover replicas, which initially increased cross-region round-trip latency by 92 ms and triggered connection pool exhaustion in the API gateway.
+14:39 UTC: Incident Commander Priya Nair isolated the ingestion queue by scaling eu-west-ingest-03 replicas to zero and flushing the poisoned oversized embedding batch from Redis stream ingest:pending.
+14:54 UTC: Live query latency recovered below 45 ms, but QA smoke checks revealed that 14% of freshly promoted PDF chunks lacked page_number metadata because a legacy parser path had been invoked during emergency fallback.
+15:21 UTC: Engineering rolled back the ingestion manifest to snapshot snap-20261118-0200 and re-ran full SHA-256 deduplication verification across all 48,210 indexed chunks.
+15:47 UTC: All health probes returned green for 15 consecutive minutes and INC-2026-1142 was formally declared resolved.
+
+ROOT CAUSE ANALYSIS
+Three contributing factors combined to trigger INC-2026-1142. First, shared inference isolation was missing: batch document ingestion and real-time user query embedding shared the same pod autoscaling group, allowing bulk padding overhead to starve interactive latency. Second, the MarkdownHeaderTextSplitter pipeline lacked a mandatory post-split size guard, violating the invariant that no chunk may exceed 1,000 characters without explicit bounded splitting. Because MarkdownHeaderTextSplitter only splits on header tags and ignores character limits, large narrative sections silently ballooned in token length. Third, the emergency fallback path skipped manifest schema validation before swapping the active FAISS index symlink.
+
+CORRECTIVE AND PREVENTIVE ACTIONS
+1. Workload Isolation (Owner: Platform Team, Due Nov 25, 2026): Separate real-time query embedding pods (`pool-query-rt`) from asynchronous batch ingestion workers (`pool-ingest-batch`) with dedicated CPU/memory quotas.
+2. Mandatory Second-Pass Size Guard (Owner: Ingestion Team, Due Nov 22, 2026): Enforce a hard schema check rejecting any non-parent chunk exceeding 1,200 characters and require second-pass RecursiveCharacterTextSplitter after MarkdownHeaderTextSplitter.
+3. Pre-Promotion Index Audit Gate (Owner: MLOps Team, Due Nov 29, 2026): Require automated validation of manifest.json, non-null PDF page_number provenance, and golden Hit@5 >= 0.85 before any FAISS index swap.
+4. Canary Rollout for Re-Indexing (Owner: SRE Team, Due Dec 04, 2026): Route 5% shadow traffic to newly built indexes for 10 minutes before full cutover.

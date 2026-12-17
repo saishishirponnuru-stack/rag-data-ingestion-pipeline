@@ -1,0 +1,66 @@
+{
+  "knowledge_base_version": "2026.12",
+  "product": "AtlasRAG Platform",
+  "faqs": [
+    {
+      "faq_id": "FAQ-001",
+      "category": "Billing & Licensing",
+      "question": "How is AtlasRAG Enterprise billed for vector storage and queries?",
+      "answer": "AtlasRAG Enterprise bills $0.08 per 10,000 indexed chunks per month and includes 2 million free vector queries monthly; overage queries cost $0.15 per 100,000 queries."
+    },
+    {
+      "faq_id": "FAQ-002",
+      "category": "Model Limits",
+      "question": "What is the maximum input token limit of BAAI/bge-small-en-v1.5?",
+      "answer": "BAAI/bge-small-en-v1.5 has a hard context limit of 512 WordPiece tokens and outputs 384-dimensional embeddings. Inputs exceeding 512 tokens are silently truncated by the transformer tokenizer."
+    },
+    {
+      "faq_id": "FAQ-003",
+      "category": "Deployment",
+      "question": "Can the Week 1 ingestion pipeline run completely offline without paid API keys?",
+      "answer": "Yes. Once BAAI/bge-small-en-v1.5 is cached locally by HuggingFace (~133 MB), all loading, chunking, embedding, and FAISS indexing runs 100% locally on CPU with zero paid API keys."
+    },
+    {
+      "faq_id": "FAQ-004",
+      "category": "Quotas",
+      "question": "What happens if an uploaded PDF exceeds the single-file ingestion limit?",
+      "answer": "Files larger than 100 MB or exceeding 2,500 pages are rejected by the synchronous preflight validator with error code FILE_LIMIT_EXCEEDED and must be split or routed to the async batch pipeline."
+    },
+    {
+      "faq_id": "FAQ-005",
+      "category": "Deduplication",
+      "question": "How does AtlasRAG prevent identical boilerplate text from polluting top-k results?",
+      "answer": "AtlasRAG computes a SHA-256 content_hash over whitespace-normalized chunk text and removes duplicate child chunks before building the FAISS index."
+    },
+    {
+      "faq_id": "FAQ-006",
+      "category": "Hierarchical Retrieval",
+      "question": "Why does Hierarchical chunking store separate chunks.jsonl and parents.jsonl files?",
+      "answer": "Small 275-character child chunks in chunks.jsonl maximize embedding precision for vector matching, while parents.jsonl stores the full 1,100-character parent context block retrieved via parent_id."
+    },
+    {
+      "faq_id": "FAQ-007",
+      "category": "Deployment",
+      "question": "Which FAISS index type is used by default and why?",
+      "answer": "AtlasRAG uses faiss.IndexFlatIP on L2-normalized vectors because exact inner product equals exact cosine similarity without approximation loss on corpora under 1 million vectors."
+    },
+    {
+      "faq_id": "FAQ-008",
+      "category": "Security",
+      "question": "Are raw documents uploaded to external LLM providers during Week 1 ingestion?",
+      "answer": "No. Week 1 ingestion uses local pypdf, AST parsing, local sentence-transformers embeddings, and local FAISS files, keeping all data strictly inside the local workspace."
+    },
+    {
+      "faq_id": "FAQ-009",
+      "category": "Evaluation",
+      "question": "Why does Semantic Chunking not always outperform Recursive or Structure-Aware chunking?",
+      "answer": "Semantic Chunking depends on consecutive sentence embedding similarity drops, which can merge short headings with adjacent paragraphs or create uneven chunk sizes on structured tables and code."
+    },
+    {
+      "faq_id": "FAQ-010",
+      "category": "Troubleshooting",
+      "question": "How do I rebuild FAISS indexes if I switch the embedding model?",
+      "answer": "Run python -m rag_ingestion.cli ingest --strategy all --model <new-model-name>. Vector dimensions and embedding spaces differ across models, so existing FAISS indexes must never be mixed across models."
+    }
+  ]
+}

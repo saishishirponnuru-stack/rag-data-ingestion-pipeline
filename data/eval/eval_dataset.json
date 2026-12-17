@@ -1,0 +1,247 @@
+[
+  {
+    "id": "Q01",
+    "question": "What is the default embedding model and output vector dimension used by AtlasRAG?",
+    "expected_source": "handbook_rag_architecture.pdf",
+    "expected_substrings": [
+      "BAAI/bge-small-en-v1.5",
+      "384-dimensional"
+    ],
+    "question_type": "pdf_factual"
+  },
+  {
+    "id": "Q02",
+    "question": "What is the AtlasRAG batch ingestion SLA for updates under 500 MB on CPU nodes?",
+    "expected_source": "handbook_rag_architecture.pdf",
+    "expected_substrings": [
+      "500 MB",
+      "12 minutes"
+    ],
+    "question_type": "pdf_factual"
+  },
+  {
+    "id": "Q03",
+    "question": "In the PDF comparison table, which strategy is recommended for dense manuals and specs with target size 275 / 1100?",
+    "expected_source": "handbook_rag_architecture.pdf",
+    "expected_substrings": [
+      "Hierarchical",
+      "275 / 1100",
+      "Dense manuals"
+    ],
+    "question_type": "pdf_table"
+  },
+  {
+    "id": "Q04",
+    "question": "What minimum MRR and Hit@5 thresholds are required during weekly governance audits before promoting a FAISS index?",
+    "expected_source": "handbook_rag_architecture.pdf",
+    "expected_substrings": [
+      "0.70",
+      "0.85"
+    ],
+    "question_type": "pdf_factual"
+  },
+  {
+    "id": "Q05",
+    "question": "How long are Security Audit Logs retained in hot storage and immutable WORM archive?",
+    "expected_source": "cloud_security_policy.md",
+    "expected_substrings": [
+      "90 days",
+      "365 days"
+    ],
+    "question_type": "markdown_table"
+  },
+  {
+    "id": "Q06",
+    "question": "Within how many hours must a GDPR Right-to-Erasure request purge raw files and derived FAISS chunks?",
+    "expected_source": "cloud_security_policy.md",
+    "expected_substrings": [
+      "GDPR",
+      "72 hours"
+    ],
+    "question_type": "markdown_factual"
+  },
+  {
+    "id": "Q07",
+    "question": "How often do customer-managed KMS keys rotate automatically, and what is the emergency rotation deadline?",
+    "expected_source": "cloud_security_policy.md",
+    "expected_substrings": [
+      "90 days",
+      "4 hours"
+    ],
+    "question_type": "markdown_multi_sentence"
+  },
+  {
+    "id": "Q08",
+    "question": "Which RBAC role requires dual-party approval and 2-hour JIT elevation?",
+    "expected_source": "cloud_security_policy.md",
+    "expected_substrings": [
+      "role_sec_admin",
+      "dual-party",
+      "2-hour"
+    ],
+    "question_type": "markdown_list"
+  },
+  {
+    "id": "Q09",
+    "question": "What are the SEV-1 initial acknowledgement and customer advisory SLA deadlines?",
+    "expected_source": "cloud_security_policy.md",
+    "expected_substrings": [
+      "15 minutes",
+      "24 hours"
+    ],
+    "question_type": "markdown_factual"
+  },
+  {
+    "id": "Q10",
+    "question": "When do AtlasRAG API Bearer JWT tokens expire and when should clients refresh them?",
+    "expected_source": "api_engineering_guide.md",
+    "expected_substrings": [
+      "3600 seconds",
+      "48 minutes"
+    ],
+    "question_type": "markdown_factual"
+  },
+  {
+    "id": "Q11",
+    "question": "What is the maximum payload size and document count for POST /v2/documents/ingest?",
+    "expected_source": "api_engineering_guide.md",
+    "expected_substrings": [
+      "25 MB",
+      "500 documents"
+    ],
+    "question_type": "markdown_factual"
+  },
+  {
+    "id": "Q12",
+    "question": "What are the RPM and burst limits for the Standard Team Tier API quota?",
+    "expected_source": "api_engineering_guide.md",
+    "expected_substrings": [
+      "600 requests per minute",
+      "100 requests"
+    ],
+    "question_type": "markdown_list"
+  },
+  {
+    "id": "Q13",
+    "question": "What exact jittered exponential backoff formula and default constants does the AtlasRAG SDK use?",
+    "expected_source": "api_engineering_guide.md",
+    "expected_substrings": [
+      "cap_seconds",
+      "base_seconds = 0.5",
+      "32.0"
+    ],
+    "question_type": "markdown_formula"
+  },
+  {
+    "id": "Q14",
+    "question": "During incident INC-2026-1142, how long did the EU-West degradation last and how high did p99 latency spike?",
+    "expected_source": "ml_ops_incident_postmortem.txt",
+    "expected_substrings": [
+      "95 minutes",
+      "4,850 ms"
+    ],
+    "question_type": "narrative_factual"
+  },
+  {
+    "id": "Q15",
+    "question": "What happened at 14:39 UTC during incident INC-2026-1142 to isolate the ingestion queue?",
+    "expected_source": "ml_ops_incident_postmortem.txt",
+    "expected_substrings": [
+      "14:39 UTC",
+      "Priya Nair",
+      "eu-west-ingest-03"
+    ],
+    "question_type": "incident_timeline"
+  },
+  {
+    "id": "Q16",
+    "question": "Why did oversized 9,200-character runbook sections enter the embedding queue in INC-2026-1142?",
+    "expected_source": "ml_ops_incident_postmortem.txt",
+    "expected_substrings": [
+      "MarkdownHeaderTextSplitter",
+      "9,200-character"
+    ],
+    "question_type": "cross_paragraph"
+  },
+  {
+    "id": "Q17",
+    "question": "Who owns the Mandatory Second-Pass Size Guard corrective action and when was it due?",
+    "expected_source": "ml_ops_incident_postmortem.txt",
+    "expected_substrings": [
+      "Ingestion Team",
+      "Nov 22, 2026"
+    ],
+    "question_type": "narrative_factual"
+  },
+  {
+    "id": "Q18",
+    "question": "What default rrf_k constant is used by reciprocal_rank_fusion in sample_retriever_module.py?",
+    "expected_source": "sample_retriever_module.py",
+    "expected_substrings": [
+      "RECIPROCAL_RANK_CONSTANT_K",
+      "60"
+    ],
+    "question_type": "python_code"
+  },
+  {
+    "id": "Q19",
+    "question": "What does cosine_similarity return when either input vector has near-zero L2 norm?",
+    "expected_source": "sample_retriever_module.py",
+    "expected_substrings": [
+      "1e-12",
+      "0.0"
+    ],
+    "question_type": "python_code"
+  },
+  {
+    "id": "Q20",
+    "question": "How does ContextBudgetAssembler filter weak candidates and respect MAX_CONTEXT_TOKENS?",
+    "expected_source": "sample_retriever_module.py",
+    "expected_substrings": [
+      "DEFAULT_SIMILARITY_CUTOFF",
+      "3072"
+    ],
+    "question_type": "python_code"
+  },
+  {
+    "id": "Q21",
+    "question": "How much does AtlasRAG Enterprise charge per 10,000 indexed chunks and for overage queries?",
+    "expected_source": "faq_knowledge_base.json",
+    "expected_substrings": [
+      "$0.08",
+      "$0.15"
+    ],
+    "question_type": "json_faq"
+  },
+  {
+    "id": "Q22",
+    "question": "What is the WordPiece token limit of BAAI/bge-small-en-v1.5 according to the FAQ?",
+    "expected_source": "faq_knowledge_base.json",
+    "expected_substrings": [
+      "512 WordPiece tokens",
+      "truncated"
+    ],
+    "question_type": "json_faq"
+  },
+  {
+    "id": "Q23",
+    "question": "What error code is returned when a PDF exceeds 100 MB or 2,500 pages?",
+    "expected_source": "faq_knowledge_base.json",
+    "expected_substrings": [
+      "FILE_LIMIT_EXCEEDED",
+      "2,500 pages"
+    ],
+    "question_type": "json_faq"
+  },
+  {
+    "id": "Q24",
+    "question": "Why does Hierarchical chunking maintain both chunks.jsonl and parents.jsonl?",
+    "expected_source": "faq_knowledge_base.json",
+    "expected_substrings": [
+      "chunks.jsonl",
+      "parents.jsonl",
+      "parent_id"
+    ],
+    "question_type": "json_faq"
+  }
+]

@@ -1,0 +1,15 @@
+{
+  "schema_version": "1.0",
+  "strategy": "recursive",
+  "embedding_model": "BAAI/bge-small-en-v1.5",
+  "embedding_dimension": 384,
+  "normalize_embeddings": true,
+  "chunk_count": 70,
+  "parent_count": 0,
+  "duplicates_removed": 0,
+  "created_at_utc": "2026-12-17T15:15:53.525476+00:00",
+  "chunking_params": {
+    "chunk_size": 500,
+    "chunk_overlap": 75
+  }
+}
