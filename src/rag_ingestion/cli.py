@@ -10,11 +10,23 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from rag_ingestion.config import BenchmarkConfig, ChunkingConfig, EmbeddingConfig, IngestionConfig
+from rag_ingestion.config import (
+    BenchmarkConfig,
+    ChunkingConfig,
+    EmbeddingConfig,
+    IngestionConfig,
+    RetrievalConfig,
+)
 from rag_ingestion.corpus_generator import generate_corpus_and_eval
 from rag_ingestion.embeddings import create_embedder
-from rag_ingestion.evaluation import run_benchmark
+from rag_ingestion.evaluation import run_benchmark, run_retrieval_benchmark
 from rag_ingestion.pipeline import IngestionPipeline
+from rag_ingestion.retrieval import (
+    ContextResolver,
+    CrossEncoderReranker,
+    create_default_retriever_registry,
+)
+from rag_ingestion.schemas import MetadataFilter
 from rag_ingestion.vectorstore import FAISSVectorStore
 
 app = typer.Typer(
@@ -301,6 +313,212 @@ def inspect_cmd(
             f"| heading={m.heading_path or '-'} | parent={m.parent_id[:8] if m.parent_id else '-'}"
         )
         console.print(Panel(chunk.text, title=title, border_style="cyan"))
+
+
+@app.command("retrieve")
+def retrieve_cmd(
+    question: Annotated[str, typer.Argument(help="Natural language or keyword search query.")],
+    index_strategy: Annotated[
+        str,
+        typer.Option("--index-strategy", "-i", help="Persisted Week 1 index strategy to search."),
+    ] = "sentence_window",
+    retriever: Annotated[
+        Literal["dense", "bm25", "hybrid", "mmr", "rerank"],
+        typer.Option("--retriever", "-r", help="Week 2 retrieval strategy."),
+    ] = "hybrid",
+    fusion: Annotated[
+        Literal["rrf", "weighted"],
+        typer.Option("--fusion", help="Hybrid fusion method: 'rrf' or 'weighted'."),
+    ] = "rrf",
+    alpha: Annotated[
+        float,
+        typer.Option("--alpha", min=0.0, max=1.0, help="Dense weight for hybrid fusion."),
+    ] = 0.5,
+    mmr_lambda: Annotated[
+        float,
+        typer.Option("--mmr-lambda", min=0.0, max=1.0, help="Relevance/diversity trade-off for MMR."),
+    ] = 0.5,
+    top_k: Annotated[
+        int,
+        typer.Option("--top-k", "-k", min=1, max=20, help="Number of results to return."),
+    ] = 5,
+    candidate_k: Annotated[
+        int,
+        typer.Option("--candidate-k", min=1, max=200, help="Candidate pool size for fusion/MMR/rerank."),
+    ] = 20,
+    source: Annotated[
+        str | None,
+        typer.Option("--source", help="Optional MetadataFilter: exact source_file."),
+    ] = None,
+    file_type: Annotated[
+        str | None,
+        typer.Option("--file-type", help="Optional MetadataFilter: file_type (pdf, md, txt, py, json)."),
+    ] = None,
+    resolve_parent: Annotated[
+        bool,
+        typer.Option("--resolve-parent/--no-resolve-parent", help="Expand hierarchical parent_id."),
+    ] = True,
+    expand_window: Annotated[
+        bool,
+        typer.Option("--expand-window/--no-expand-window", help="Expand sentence_window neighbors."),
+    ] = False,
+    reranker_model: Annotated[
+        str,
+        typer.Option("--reranker-model", help="Cross-encoder model when --retriever rerank."),
+    ] = "cross-encoder/ms-marco-MiniLM-L-6-v2",
+    fake_embeddings: Annotated[
+        bool,
+        typer.Option("--fake-embeddings", help="Use FakeEmbedder for offline smoke tests."),
+    ] = False,
+    root: Annotated[
+        Path | None,
+        typer.Option(help="Optional repository root override."),
+    ] = None,
+) -> None:
+    """Run Week 2 retrieval (dense, bm25, hybrid, mmr, rerank) with metadata filters."""
+    cfg = _build_config(fake_embeddings=fake_embeddings, root=root)
+    index_dir = cfg.resolved_indexes_dir() / index_strategy
+    store = FAISSVectorStore.load(index_dir)
+
+    use_fake = fake_embeddings or (store.manifest.embedding_model == "fake-hash-embedder")
+    embedder = create_embedder(
+        EmbeddingConfig(
+            model_name=store.manifest.embedding_model,
+            dimension=store.manifest.embedding_dimension,
+            normalize_embeddings=store.manifest.normalize_embeddings,
+            use_fake=use_fake,
+        )
+    )
+    rcfg = RetrievalConfig(
+        top_k=top_k,
+        candidate_k=max(candidate_k, top_k),
+        strategy=retriever,
+        fusion_method=fusion,
+        alpha=alpha,
+        mmr_lambda=mmr_lambda,
+        resolve_parents=resolve_parent,
+        expand_sentence_window=expand_window,
+    )
+    active_reranker = CrossEncoderReranker(model_name=reranker_model) if retriever == "rerank" else None
+    registry = create_default_retriever_registry(
+        store=store,
+        embedder=embedder,
+        config=rcfg,
+        reranker=active_reranker,
+    )
+    active_retriever = registry.create(retriever)
+
+    filters = MetadataFilter(source_file=source, file_type=file_type)
+    raw_hits = active_retriever.retrieve(
+        question,
+        top_k=top_k,
+        filters=None if filters.is_empty() else filters,
+    )
+    hits = ContextResolver(parents=store.parents).resolve_hits(
+        raw_hits,
+        resolve_parents=resolve_parent,
+        expand_sentence_window=expand_window,
+    )
+
+    if not hits:
+        console.print("[yellow]No matching chunks found.[/yellow]")
+        return
+
+    console.print(
+        f"[bold]Query:[/bold] {question} | [bold]Index:[/bold] {index_strategy} | "
+        f"[bold]Retriever:[/bold] {retriever} ({fusion if retriever == 'hybrid' else 'standard'})"
+    )
+    for hit in hits:
+        m = hit.chunk.metadata
+        title = (
+            f"Rank #{hit.rank} | Score: {hit.score:.4f} | Source: {m.source_file} "
+            f"| Page: {m.page_number or '-'} | Heading: {m.heading_path or '-'}"
+        )
+        body = str(m.extra.get("expanded_text", hit.chunk.text))
+        if resolve_parent and hit.parent_chunk is not None:
+            body += f"\n\n[Resolved Parent ({hit.parent_chunk.metadata.char_count} chars)]:\n{hit.parent_chunk.text}"
+        console.print(Panel(body, title=title, border_style="green"))
+
+
+@app.command("eval-retrieval")
+def eval_retrieval_cmd(
+    index_strategy: Annotated[
+        str,
+        typer.Option("--index-strategy", "-i", help="Persisted Week 1 index strategy to evaluate."),
+    ] = "sentence_window",
+    top_k: Annotated[
+        int,
+        typer.Option("--top-k", "-k", min=1, max=20, help="Evaluation cutoff k."),
+    ] = 5,
+    candidate_k: Annotated[
+        int,
+        typer.Option("--candidate-k", min=1, max=200, help="Candidate pool size for fusion/MMR/rerank."),
+    ] = 20,
+    alpha: Annotated[
+        float,
+        typer.Option("--alpha", min=0.0, max=1.0, help="Dense weight for hybrid fusion."),
+    ] = 0.5,
+    mmr_lambda: Annotated[
+        float,
+        typer.Option("--mmr-lambda", min=0.0, max=1.0, help="MMR lambda parameter."),
+    ] = 0.5,
+    reranker: Annotated[
+        bool,
+        typer.Option("--reranker/--no-reranker", help="Include CrossEncoder reranker in benchmark."),
+    ] = True,
+    reranker_model: Annotated[
+        str,
+        typer.Option("--reranker-model", help="Cross-encoder model name."),
+    ] = "cross-encoder/ms-marco-MiniLM-L-6-v2",
+    fake_embeddings: Annotated[
+        bool,
+        typer.Option("--fake-embeddings", help="Use FakeEmbedder for offline smoke tests."),
+    ] = False,
+    root: Annotated[
+        Path | None,
+        typer.Option(help="Optional repository root override."),
+    ] = None,
+) -> None:
+    """Benchmark Week 2 retrieval pipelines (Dense, BM25, Hybrid, MMR, Rerank)."""
+    cfg = _build_config(fake_embeddings=fake_embeddings, root=root)
+    rcfg = RetrievalConfig(
+        top_k=top_k,
+        candidate_k=max(candidate_k, top_k),
+        alpha=alpha,
+        mmr_lambda=mmr_lambda,
+    )
+    results = run_retrieval_benchmark(
+        ingestion_config=cfg,
+        retrieval_config=rcfg,
+        index_strategy=index_strategy,
+        include_reranker=reranker,
+        reranker_model=reranker_model,
+        render_chart=True,
+    )
+
+    table = Table(title=f"Week 2 Retrieval Benchmark (index={index_strategy})")
+    table.add_column("Retrieval Strategy", style="cyan")
+    table.add_column("Hit@1", justify="right")
+    table.add_column("Hit@3", justify="right")
+    table.add_column("Hit@5", justify="right")
+    table.add_column("Recall@5", justify="right")
+    table.add_column("MRR", justify="right", style="bold green")
+    table.add_column("NDCG@5", justify="right", style="bold yellow")
+    table.add_column("Latency (ms)", justify="right")
+
+    for r in results:
+        table.add_row(
+            r.retrieval_strategy,
+            f"{r.hit_at_1:.3f}",
+            f"{r.hit_at_3:.3f}",
+            f"{r.hit_at_5:.3f}",
+            f"{r.recall_at_5:.3f}",
+            f"{r.mrr:.3f}",
+            f"{r.ndcg_at_5:.3f}",
+            f"{r.mean_query_latency_ms:.2f}",
+        )
+    console.print(table)
+    console.print(f"Reports saved to: {cfg.resolved_reports_dir()}")
 
 
 if __name__ == "__main__":

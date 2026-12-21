@@ -4,7 +4,7 @@
 ![Pydantic v2](https://img.shields.io/badge/Pydantic-v2-E92063)
 ![FAISS](https://img.shields.io/badge/Vector%20Store-FAISS%20IndexFlatIP-005571)
 ![Embeddings](https://img.shields.io/badge/Embeddings-BAAI%2Fbge--small--en--v1.5-FF9D00)
-![Tests](https://img.shields.io/badge/Tests-27%20Passed-2EA44F)
+![Tests](https://img.shields.io/badge/Tests-46%20Passed-2EA44F)
 ![Ruff](https://img.shields.io/badge/Lint-Ruff%20Clean-261230)
 ![Offline](https://img.shields.io/badge/API%20Cost-%240%20Local%20%2F%20Offline-0D9488)
 
@@ -161,3 +161,81 @@ This repository is structured so Weeks 2–4 build cleanly on top of `artifacts/
 - **Week 2 (Dec 20–26 — Data Retrieval Pipelines):** Load `manifest.json` + `index.faiss` + `chunks.jsonl`, add BM25 sparse + dense Reciprocal Rank Fusion (RRF), metadata filtering (`page_number`, `heading_path`), and Cross-Encoder reranking.
 - **Week 3 (Dec 27–Jan 2 — Single Agent with Tools):** Wrap Week 2 retrievers and parent resolvers as typed agent tools with citation verification.
 - **Week 4 (Jan 3–Jan 9 — Multi-Agent Orchestration):** Coordinate planner, retriever, and grounded answer-synthesis agents over the shared schemas.
+
+
+---
+
+## Week 2: Data Retrieval Pipelines (`src/rag_ingestion/retrieval/`)
+
+### Retrieval Architecture
+
+```mermaid
+flowchart LR
+    Q["User Query + MetadataFilter"] --> D["DenseRetriever<br/>(FAISS IndexFlatIP)"]
+    Q --> B["BM25Retriever<br/>(BM25Okapi + snake_case tokens)"]
+    D --> H["HybridRetriever<br/>(RRF k=60 or Weighted Alpha)"]
+    B --> H
+    D --> M["MMRRetriever<br/>(Diversity lambda)"]
+    H --> R["CrossEncoderReranker<br/>(ms-marco-MiniLM-L-6-v2, CPU)"]
+    M --> C["ContextResolver<br/>(Parent-Child & Sentence Window)"]
+    R --> C
+    H --> C
+```
+
+### Supported Retrieval Strategies & Configuration (`RetrievalConfig`)
+- **`dense`**: Exact cosine similarity via `FAISS IndexFlatIP` with `MetadataFilter` support and `index.reconstruct()` vector reuse.
+- **`bm25`**: Pure-Python lexical `BM25Okapi` (`rank-bm25`) with identifier-preserving tokenization (e.g., `FILE_LIMIT_EXCEEDED` emits both full token and sub-tokens).
+- **`hybrid`**: Combines Dense + BM25 via **Reciprocal Rank Fusion (`rrf`, `rrf_k=60`)** or **min-max `weighted` fusion** controlled by `alpha` (`[0.0, 1.0]`, default `0.5`), with automatic single-backend failover if one backend raises.
+- **`mmr`**: Maximal Marginal Relevance balancing query relevance vs. inter-chunk redundancy via `mmr_lambda` (`[0.0, 1.0]`, default `0.5`).
+- **`rerank`**: Two-stage `RerankRetriever` pairing a fast first-stage retriever with `CrossEncoderReranker` (`cross-encoder/ms-marco-MiniLM-L-6-v2`, CPU, cached in-process).
+- **Context Expansion (`ContextResolver`)**: Resolves `parent_id` to `parents.jsonl` with parent-level deduplication (`resolve_parents=True`) and expands `window_before` / `window_after` neighbors (`expand_sentence_window=True`).
+
+### Real Retrieval Benchmark (`artifacts/reports/retrieval_results.csv`)
+Evaluated on the `sentence_window` index using 24 golden queries, `BAAI/bge-small-en-v1.5`, `top_k=5`, `candidate_k=20`, `alpha=0.5`, and `mmr_lambda=0.5`. The published comparison evaluates Dense, BM25, Hybrid RRF, Hybrid Weighted, and MMR. Cross-Encoder reranking is implemented and independently tested, including actual inference, but is not included in this published benchmark comparison; no reranking benchmark metrics are claimed here.
+
+| Retrieval Strategy | Hit@1 | Hit@3 | Hit@5 | Recall@5 | MRR | NDCG@5 | Latency (ms) |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `dense` | **0.917** | **0.958** | 0.958 | 0.833 | 0.931 | 0.830 | 26.43 |
+| `bm25` | 0.875 | **0.958** | 0.958 | 0.806 | 0.917 | 0.804 | **0.21** |
+| **`hybrid_rrf`** | 0.875 | **0.958** | 0.958 | **0.875** | 0.917 | **0.845** | 17.35 |
+| `hybrid_weighted` | 0.875 | **0.958** | 0.958 | 0.840 | 0.917 | 0.828 | 17.92 |
+| **`mmr`** | **0.917** | 0.917 | **1.000** | 0.778 | **0.935** | 0.779 | 34.17 |
+
+![Week 2 Retrieval Pipelines Comparison](docs/images/retrieval_pipeline_comparison.png)
+
+> **Cross-Encoder model setup:** On first use, the `cross-encoder/ms-marco-MiniLM-L-6-v2` model may need to be downloaded and cached locally. Subsequent use reuses the cached model. Cross-Encoder reranking works independently of the five-strategy published benchmark comparison described above.
+
+### Week 2 CLI & Python API Examples
+
+```powershell
+# Hybrid RRF search with metadata filtering
+python -m rag_ingestion.cli retrieve "What error code is returned when a PDF exceeds 100 MB?" --retriever hybrid --fusion rrf --index-strategy sentence_window --top-k 3
+
+# Cross-Encoder reranking
+python -m rag_ingestion.cli retrieve "Your question" --retriever rerank --top-k 5
+
+# Run the published Week 2 retrieval benchmark comparison (five strategies; no reranking metrics)
+python -m rag_ingestion.cli eval-retrieval --index-strategy sentence_window --no-reranker
+```
+
+The `retrieve` command supports all five strategies: `dense`, `bm25`, `hybrid`, `mmr`, and `rerank`. The published `eval-retrieval` comparison includes Dense, BM25, Hybrid RRF, Hybrid Weighted, and MMR; Cross-Encoder inference is implemented and tested separately.
+
+```python
+from pathlib import Path
+from rag_ingestion.config import EmbeddingConfig, RetrievalConfig
+from rag_ingestion.embeddings import create_embedder
+from rag_ingestion.retrieval import ContextResolver, create_default_retriever_registry
+from rag_ingestion.schemas import MetadataFilter
+from rag_ingestion.vectorstore import FAISSVectorStore
+
+store = FAISSVectorStore.load(Path("artifacts/indexes/sentence_window"))
+embedder = create_embedder(EmbeddingConfig(model_name=store.manifest.embedding_model))
+registry = create_default_retriever_registry(store=store, embedder=embedder, config=RetrievalConfig())
+
+hits = registry.create("hybrid").retrieve(
+    "Security audit logs retention",
+    top_k=3,
+    filters=MetadataFilter(source_file="cloud_security_policy.md"),
+)
+resolved = ContextResolver(parents=store.parents).resolve_hits(hits, expand_sentence_window=True)
+```

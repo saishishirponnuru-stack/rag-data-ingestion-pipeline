@@ -1,0 +1,6 @@
+retrieval_strategy,index_strategy,hit_at_1,hit_at_3,hit_at_5,recall_at_5,mrr,ndcg_at_5,mean_query_latency_ms,num_queries
+dense,sentence_window,0.9167,0.9583,0.9583,0.8333,0.9306,0.8296,26.427,24
+bm25,sentence_window,0.875,0.9583,0.9583,0.8056,0.9167,0.804,0.206,24
+hybrid_rrf,sentence_window,0.875,0.9583,0.9583,0.875,0.9167,0.8446,17.351,24
+hybrid_weighted,sentence_window,0.875,0.9583,0.9583,0.8403,0.9167,0.828,17.919,24
+mmr,sentence_window,0.9167,0.9167,1.0,0.7778,0.9354,0.779,34.169,24

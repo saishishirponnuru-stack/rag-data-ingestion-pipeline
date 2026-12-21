@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class RawDocument(BaseModel):
@@ -161,3 +161,57 @@ class BenchmarkSummary(BaseModel):
     ablation: list[AblationResult]
     best_strategy_by_mrr: str
     best_strategy_by_ndcg5: str
+
+
+class MetadataFilter(BaseModel):
+    """Declarative metadata filter applied during or after retrieval."""
+
+    model_config = ConfigDict(frozen=False)
+
+    source_file: str | None = Field(default=None, min_length=1)
+    file_type: str | None = Field(default=None, min_length=1)
+    page_number: int | None = Field(default=None, ge=1)
+    heading_path_contains: str | None = Field(default=None, min_length=1)
+    min_tokens: int | None = Field(default=None, ge=0)
+    max_tokens: int | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def _validate_token_bounds(self) -> MetadataFilter:
+        if (
+            self.min_tokens is not None
+            and self.max_tokens is not None
+            and self.min_tokens > self.max_tokens
+        ):
+            raise ValueError("min_tokens must be less than or equal to max_tokens.")
+        return self
+
+    def is_empty(self) -> bool:
+        """Return True when no filter criteria are set."""
+        return all(
+            val is None
+            for val in (
+                self.source_file,
+                self.file_type,
+                self.page_number,
+                self.heading_path_contains,
+                self.min_tokens,
+                self.max_tokens,
+            )
+        )
+
+
+class RetrievalBenchmarkResult(BaseModel):
+    """Evaluation metrics recorded for a single Week 2 retrieval pipeline."""
+
+    model_config = ConfigDict(frozen=False)
+
+    retrieval_strategy: str
+    index_strategy: str = "sentence_window"
+    hit_at_1: float = Field(ge=0.0, le=1.0)
+    hit_at_3: float = Field(ge=0.0, le=1.0)
+    hit_at_5: float = Field(ge=0.0, le=1.0)
+    recall_at_5: float = Field(ge=0.0, le=1.0)
+    mrr: float = Field(ge=0.0, le=1.0)
+    ndcg_at_5: float = Field(ge=0.0, le=1.0)
+    mean_query_latency_ms: float = Field(ge=0.0)
+    num_queries: int = Field(ge=1)

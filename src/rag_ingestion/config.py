@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 def default_project_root() -> Path:
@@ -163,3 +163,51 @@ class BenchmarkConfig(BaseModel):
         le=1.0,
         description="Minimum fraction of expected_substrings required for a chunk to count as relevant.",
     )
+
+
+class RetrievalConfig(BaseModel):
+    """Configuration for Week 2 retrieval, fusion, MMR, reranking, and context expansion."""
+
+    model_config = ConfigDict(frozen=False)
+
+    top_k: int = Field(default=5, ge=1, le=100, description="Final number of hits to return.")
+    candidate_k: int = Field(
+        default=20,
+        ge=1,
+        le=500,
+        description="Candidate pool size fetched before fusion, MMR, or reranking.",
+    )
+    strategy: Literal["dense", "bm25", "hybrid", "mmr", "rerank"] = Field(
+        default="hybrid",
+        description="Active retrieval pipeline strategy.",
+    )
+    fusion_method: Literal["rrf", "weighted"] = Field(
+        default="rrf",
+        description="Score fusion method used by HybridRetriever.",
+    )
+    alpha: float = Field(
+        default=0.5,
+        ge=0.0,
+        le=1.0,
+        description="Dense weight in weighted hybrid fusion (1 - alpha = sparse BM25 weight).",
+    )
+    mmr_lambda: float = Field(
+        default=0.5,
+        ge=0.0,
+        le=1.0,
+        description="Relevance vs diversity trade-off in MMR (1.0 = pure relevance, 0.0 = max diversity).",
+    )
+    resolve_parents: bool = Field(
+        default=True,
+        description="Resolve parent_chunk for hierarchical child hits.",
+    )
+    expand_sentence_window: bool = Field(
+        default=False,
+        description="Expand sentence_window hits with window_before/window_after context.",
+    )
+
+    @model_validator(mode="after")
+    def _validate_candidate_pool(self) -> RetrievalConfig:
+        if self.candidate_k < self.top_k:
+            raise ValueError("candidate_k must be greater than or equal to top_k.")
+        return self
