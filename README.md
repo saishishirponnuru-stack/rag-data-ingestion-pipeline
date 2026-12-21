@@ -16,17 +16,7 @@ Data ingestion is the foundation of every Retrieval-Augmented Generation (RAG) s
 
 ## Pipeline Architecture
 
-```mermaid
-flowchart LR
-    A["Raw Corpus<br/>(.pdf, .md, .txt, .py, .json)"] --> B["Format Loaders & Cleaner<br/>(NFKC, CRLF, Page Provenance)"]
-    B --> C{"6 Chunking Strategies<br/>(~500-char Target Budget)"}
-    C --> D["SHA-256 Deduplication<br/>& Deterministic UUID5 IDs"]
-    D --> E["Local Dense Embedder<br/>(BAAI/bge-small-en-v1.5, 384d)"]
-    E --> F["FAISS IndexFlatIP + Metadata<br/>(index.faiss, chunks.jsonl, parents.jsonl, manifest.json)"]
-    F --> G["Automated Eval & Charts<br/>(Hit@k, Recall@5, MRR, NDCG@5)"]
-    F --> H["Streamlit Inspector & CLI<br/>(app.py / rag-ingest)"]
-    F --> I["Week 2–4 Pipelines<br/>(Hybrid BM25, Reranking, Agents)"]
-```
+![Week 1 RAG ingestion pipeline architecture](docs/images/pipeline_architecture.svg)
 
 ---
 
@@ -169,18 +159,7 @@ This repository is structured so Weeks 2–4 build cleanly on top of `artifacts/
 
 ### Retrieval Architecture
 
-```mermaid
-flowchart LR
-    Q["User Query + MetadataFilter"] --> D["DenseRetriever<br/>(FAISS IndexFlatIP)"]
-    Q --> B["BM25Retriever<br/>(BM25Okapi + snake_case tokens)"]
-    D --> H["HybridRetriever<br/>(RRF k=60 or Weighted Alpha)"]
-    B --> H
-    D --> M["MMRRetriever<br/>(Diversity lambda)"]
-    H --> R["CrossEncoderReranker<br/>(ms-marco-MiniLM-L-6-v2, CPU)"]
-    M --> C["ContextResolver<br/>(Parent-Child & Sentence Window)"]
-    R --> C
-    H --> C
-```
+![Week 2 RAG retrieval pipeline architecture](docs/images/retrieval_architecture.svg)
 
 ### Supported Retrieval Strategies & Configuration (`RetrievalConfig`)
 - **`dense`**: Exact cosine similarity via `FAISS IndexFlatIP` with `MetadataFilter` support and `index.reconstruct()` vector reuse.
